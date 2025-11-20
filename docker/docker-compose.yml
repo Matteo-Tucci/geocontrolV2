@@ -1,0 +1,72 @@
+x-constants:
+  backend_host: &backend_host localhost
+  backend_port: &backend_port 5000
+  db_name: &db_name geocontrol_db
+  db_user: &db_user geocontrol_user
+  db_password: &db_password secret
+  db_port: &db_port 3306
+  db_root_password: &db_root_password rootpassword
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: geocontrol-mysql
+    restart: always
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_DATABASE: *db_name
+      MYSQL_USER: *db_user
+      MYSQL_PASSWORD: *db_password
+      MYSQL_ROOT_PASSWORD: *db_root_password
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 10s
+      retries: 10
+      interval: 10s
+
+  backend:
+    build:
+      context: ..
+      dockerfile: ./docker/backend/Dockerfile
+    container_name: geocontrol-backend
+    ports:
+      - 5000:5000
+    command: sh -c "npm run create-root && npm start"
+    environment:
+      DB_TYPE: mysql
+      DB_HOST: db
+      DB_PORT: *db_port
+      DB_USERNAME: *db_user
+      DB_PASSWORD: *db_password
+      DB_NAME: *db_name
+    volumes:
+      - ../doc:/usr/src/app/doc
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/v1/doc"]
+      timeout: 10s
+      retries: 10
+      interval: 10s
+
+  frontend:
+    image: smpolito/geocontrolui:latest
+    container_name: geocontrol-frontend
+    ports:
+      - "5173:5173" # Anchored variables defined above (e.g., &frontend_port) cannot be used within quoted strings.
+        # Values like port numbers must be written explicitly as literals, but they should remain consistent with the defined variables.
+    volumes: # Environment variables for the front-end must be defined in the frontend/env.vars.json and the file must be
+      - ./frontend/env-vars.json:/app/dist/config.json # explicitly mounted in the container to be effective
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
